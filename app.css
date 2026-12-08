@@ -144,3 +144,13 @@ h2.section { font-size: 15px; font-weight: 600; }
   .crash-year { font-size: 32px; }
   .crash-metrics { grid-template-columns: repeat(4, minmax(0, 1fr)); }
 }
+
+.tbl { overflow-x: auto; margin: 0 -4px; -webkit-overflow-scrolling: touch; }
+.tbl table { width: 100%; border-collapse: collapse; font-size: 13px; white-space: nowrap; }
+.tbl th { font-weight: 400; font-size: 11px; color: var(--muted); padding: 6px 10px; text-align: right; border-bottom: 1px solid var(--line); line-height: 1.4; }
+.tbl tr.grp th { text-align: center; border-bottom: 0; padding-bottom: 2px; }
+.tbl td { padding: 9px 10px; text-align: right; border-bottom: 1px solid var(--line); line-height: 1.35; }
+.tbl tbody tr:last-child td { border-bottom: 0; }
+.tbl .sticky { position: sticky; left: 0; background: var(--card); text-align: left; z-index: 1; }
+.tbl th.sticky { text-align: left; }
+.more { align-self: center; height: 40px; padding: 0 18px; border-radius: 10px; border: 1px solid var(--line); background: var(--card); font-size: 13px; color: var(--ink); }

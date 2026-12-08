@@ -196,13 +196,53 @@
       </section>
       </div>
       <p class="note">民間算法＝融資股票市值 ÷ 融資金額，反映單純做多的融資戶壓力；官方數字以整戶計算，兩者定義不同。資料為盤後公布，非即時。</p>
+      <div id="futopt"></div>
       <div id="crashes"></div>`;
 
     view.querySelectorAll("[data-mkt]").forEach(b => b.onclick = () => { st.mkt = b.dataset.mkt; remember("mkt", st.mkt); renderOverview(); });
     view.querySelectorAll("[data-range]").forEach(b => b.onclick = () => { st.range = b.dataset.range; remember("range", st.range); renderOverview(); });
+    renderFutopt();
     renderCrashes();
     bindChartHover(rows, "fear", FEAR_CHART);
     bindChartHover(rows, rk, RATIO_CHART);
+  }
+
+  // ---------- 期貨、選擇權籌碼
+  async function renderFutopt() {
+    const box = $("#futopt"); if (!box) return;
+    let f;
+    try { f = st.futopt || (st.futopt = await getJSON("data/futopt.json")); } catch (e) { return; }
+    const n = st.foRows || 20;
+    const rows = [...f.days].reverse().slice(0, n);
+    const sn = (v, d = 0) => v == null ? "—" : `<span class="${cls(v)}">${v > 0 ? "+" : ""}${fmt(v, d)}</span>`;
+    box.innerHTML = `<section class="card">
+      <div class="card-head"><h2 class="section">期貨・選擇權籌碼</h2><span class="tiny">外資與散戶每日部位</span></div>
+      <div class="tbl">
+        <table>
+          <thead>
+            <tr class="grp"><th rowspan="2" class="sticky">日期</th><th rowspan="2">加權指數</th><th colspan="3">外資 台指期（口）</th><th colspan="2">外資 台指選擇權<br>淨未平倉金額（億）</th><th>散戶 小台</th><th rowspan="2">P/C 比<br>（未平倉）</th></tr>
+            <tr><th>淨未平倉</th><th>增減</th><th>當日淨買賣</th><th>買權</th><th>賣權</th><th>多空比</th></tr>
+          </thead>
+          <tbody>
+            ${rows.map(o => `<tr>
+              <td class="sticky">${md(o.d)}</td>
+              <td>${fmt(o.taiex, 0)}<br><span class="tiny ${cls(o.taiexChg)}">${o.taiexChg == null ? "" : (o.taiexChg > 0 ? "+" : "") + fmt(o.taiexChg, 0)}</span></td>
+              <td>${sn(o.fTxOi)}</td>
+              <td>${sn(o.fTxOiChg)}</td>
+              <td>${sn(o.fTxTrade)}</td>
+              <td>${sn(o.fCallAmt, 2)}</td>
+              <td>${sn(o.fPutAmt, 2)}</td>
+              <td>${o.retailRatio == null ? "—" : sn(o.retailRatio, 1) + "%"}</td>
+              <td>${o.pcOi == null ? "—" : fmt(o.pcOi, 1) + "%"}</td>
+            </tr>`).join("")}
+          </tbody>
+        </table>
+      </div>
+      ${f.days.length > n ? `<button class="more" id="foMore">顯示更多（共 ${f.days.length} 天）</button>` : ""}
+      <p class="note">外資台指期：淨未平倉為正是淨多單、為負是淨空單；空單增加通常代表外資看空或避險。外資選擇權：買權淨額為正代表外資淨買進買權（偏多），賣權淨額為正代表淨買進賣權（偏空）。散戶小台多空比＝（全市場小台未平倉扣除三大法人後的淨部位）÷ 全市場小台未平倉，正值代表散戶偏多，常被當作反向參考。P/C 比＝賣權未平倉 ÷ 買權未平倉。資料來源：臺灣期貨交易所，每日盤後更新。</p>
+    </section>`;
+    const more = $("#foMore");
+    if (more) more.onclick = () => { st.foRows = n + 40; renderFutopt(); };
   }
 
   // ---------- 2000 年後股災

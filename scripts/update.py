@@ -24,6 +24,7 @@ MARKET_FILE = os.path.join(DATA, "market.json")
 STOCKS_FILE = os.path.join(DATA, "stocks.json")
 TAIEX_FILE = os.path.join(DATA, "taiex.json")
 CRASH_FILE = os.path.join(DATA, "crashes.json")
+FUTOPT_FILE = os.path.join(DATA, "futopt.json")
 
 TZ = dt.timezone(dt.timedelta(hours=8))
 FIN_RATIO = {"TW": 0.6, "OTC": 0.5}   # 融資成數：上市 6 成、上櫃 5 成
@@ -51,7 +52,7 @@ def log(*a):
     print(*a, flush=True)
 
 
-def http_get(url, raw=False, tries=3):
+def http_get(url, raw=False, tries=3, data=None):
     global _last_req
     for i in range(tries):
         wait = REQ_GAP - (time.time() - _last_req)
@@ -59,7 +60,9 @@ def http_get(url, raw=False, tries=3):
             time.sleep(wait)
         _last_req = time.time()
         try:
-            req = urllib.request.Request(url, headers={"User-Agent": UA, "Accept": "*/*"})
+            body_in = urllib.parse.urlencode(data).encode() if data else None
+            req = urllib.request.Request(url, data=body_in, headers={"User-Agent": UA, "Accept": "*/*",
+                                         **({"Content-Type": "application/x-www-form-urlencoded"} if data else {})})
             with urllib.request.urlopen(req, timeout=40, context=_ctx) as r:
                 body = r.read()
             return body if raw else json.loads(body.decode("utf-8"))
@@ -413,6 +416,92 @@ CRASHES = [
 ]
 
 
+# ---------------------------------------------------------------- 期貨、選擇權籌碼
+
+def taifex_csv(path, params):
+    raw = http_get(f"https://www.taifex.com.tw/cht/3/{path}", raw=True, data=params)
+    if not raw:
+        return []
+    text = raw.decode("big5", errors="ignore")
+    if "<html" in text[:500].lower():
+        return []
+    import csv
+    import io
+    rows = list(csv.reader(io.StringIO(text)))
+    return [r for r in rows[1:] if r and re.match(r"\d{4}/\d{2}/\d{2}", r[0].strip())]
+
+
+def futopt_range(start, end):
+    """回傳 {yyyymmdd: {...}}，日期區間內每日外資期貨／選擇權、小台散戶、P/C 比。"""
+    q = {"queryStartDate": start.strftime("%Y/%m/%d"), "queryEndDate": end.strftime("%Y/%m/%d")}
+    out = {}
+
+    def day(r):
+        k = r[0].strip().replace("/", "")
+        return out.setdefault(k, {"d": k})
+
+    for r in taifex_csv("futContractsDateDown", {**q, "commodityId": "TXF"}):
+        if r[2].strip() == "外資及陸資":
+            o = day(r)
+            o["fTxTrade"] = int(num(r[7]) or 0)
+            o["fTxOi"] = int(num(r[13]) or 0)
+    for r in taifex_csv("futContractsDateDown", {**q, "commodityId": "MXF"}):
+        o = day(r)
+        o["mtxInst"] = o.get("mtxInst", 0) + int(num(r[13]) or 0)
+        if r[2].strip() == "外資及陸資":
+            o["fMtxOi"] = int(num(r[13]) or 0)
+    for r in taifex_csv("callsAndPutsDateDown", {**q, "commodityId": "TXO"}):
+        if r[3].strip() == "外資及陸資":
+            o = day(r)
+            side = "Call" if r[2].strip().upper() == "CALL" else "Put"
+            o[f"f{side}Oi"] = int(num(r[14]) or 0)            # 淨未平倉口數
+            o[f"f{side}Amt"] = round((num(r[15]) or 0) / 1e5, 2)  # 淨未平倉金額，千元 → 億元
+    mtx_oi = {}
+    for r in taifex_csv("futDataDown", {"down_type": "1", "commodity_id": "MTX", **q}):
+        if len(r) > 17 and r[17].strip() == "一般" and "/" not in r[2]:
+            v = num(r[11])
+            if v:
+                k = r[0].strip().replace("/", "")
+                mtx_oi[k] = mtx_oi.get(k, 0) + int(v)
+    for k, v in mtx_oi.items():
+        out.setdefault(k, {"d": k})["mtxOi"] = v
+    for r in taifex_csv("pcRatioDown", q):
+        o = day(r)
+        o["pcOi"] = num(r[6])
+        o["pcVol"] = num(r[3])
+    for o in out.values():
+        if o.get("mtxOi") and "mtxInst" in o:
+            o["retailNet"] = -o["mtxInst"]
+            o["retailRatio"] = round(-o["mtxInst"] / o["mtxOi"] * 100, 2)
+    return out
+
+
+def update_futopt(today, taiex):
+    old = {d["d"]: d for d in load(FUTOPT_FILE, {"days": []})["days"]}
+    start = today - dt.timedelta(days=30) if old else today - dt.timedelta(days=370)
+    m = start
+    while m <= today:
+        e = min(today, m + dt.timedelta(days=30))
+        try:
+            for k, v in futopt_range(m, e).items():
+                if v.get("fTxOi") is not None:
+                    old[k] = v
+        except Exception as ex:  # noqa: BLE001
+            log(f"期貨選擇權資料失敗 {m}～{e}：{ex}")
+        m = e + dt.timedelta(days=1)
+    days = [old[k] for k in sorted(old)][-260:]
+    for i, o in enumerate(days):
+        o["taiex"] = taiex.get(o["d"])
+        if i:
+            p = days[i - 1]
+            o["fTxOiChg"] = o["fTxOi"] - p["fTxOi"] if p.get("fTxOi") is not None else None
+            if o["taiex"] and p.get("taiex"):
+                o["taiexChg"] = round(o["taiex"] - p["taiex"], 2)
+    save(FUTOPT_FILE, {"updated": dt.datetime.now(TZ).isoformat(timespec="minutes"), "days": days})
+    if days:
+        log(f"期貨選擇權籌碼：{len(days)} 天，最新 {days[-1]}")
+
+
 CRASH_VER = 2
 
 
@@ -655,6 +744,11 @@ def main():
     def save_market(days_list):
         save(MARKET_FILE, {"updated": dt.datetime.now(TZ).isoformat(timespec="minutes"),
                            "days": [h for h in days_list if not h.get("missing")][-MARKET_KEEP:]})
+
+    try:
+        update_futopt(today, taiex)
+    except Exception as e:  # noqa: BLE001
+        log(f"期貨選擇權籌碼更新失敗：{e}")
 
     # 股災表（歷史事件結果會快取）
     days_hist, hv, model = finish(days_hist)
