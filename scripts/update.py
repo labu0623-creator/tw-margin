@@ -483,7 +483,16 @@ def update_futopt(today, taiex):
     while m <= today:
         e = min(today, m + dt.timedelta(days=30))
         try:
-            for k, v in futopt_range(m, e).items():
+            # 區間包含尚未公布的日期（例如盤後前的今天）時，期交所會整段回傳空白，所以往前縮一天重查
+            got = {}
+            for back in range(5):
+                ee = e - dt.timedelta(days=back)
+                if ee < m:
+                    break
+                got = futopt_range(m, ee)
+                if any(v.get("fTxOi") is not None for v in got.values()):
+                    break
+            for k, v in got.items():
                 if v.get("fTxOi") is not None:
                     old[k] = v
         except Exception as ex:  # noqa: BLE001
