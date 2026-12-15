@@ -216,6 +216,7 @@ def main():
         code = str(k(r, "公司代號") or k(r, "SecuritiesCompanyCode") or "").strip()
         inc[code] = {"year": str(k(r, "年度") or k(r, "Year") or ""), "season": str(k(r, "季別") or k(r, "Season") or ""),
                      "rev": u.num(k(r, "營業收入")), "eps": u.num(k(r, "基本每股盈餘")),
+                     "op": u.num(k(r, "營業利益")), "pretax": u.num(k(r, "稅前淨利")),
                      "ni": u.num(k(r, "歸屬於母公司業主")) if k(r, "淨利", "歸屬於母公司業主") is None else u.num(k(r, "淨利", "歸屬於母公司業主"))}
 
     # 前一個交易日收盤
@@ -254,7 +255,9 @@ def main():
         row = {"code": code, "name": rv["name"], "mkt": "上市" if code in {str(k(r, "公司代號")).strip() for r in tw_rev[:0]} else None,
                "field": field, "theme": theme, "close": p, "cumRev": rv["cum"], "months": months, "revYoY": rv["yoy"],
                "q3Rev": ic["rev"], "q3Eps": ic["eps"], "epsEst": round(eps_fy, 2),
-               "pe": round(p / eps_fy, 1) if eps_fy > 0 else None}
+               "pe": round(p / eps_fy, 1) if eps_fy > 0 else None,
+               "nonOpShare": round((ic["pretax"] - ic["op"]) / ic["pretax"] * 100, 1)
+               if ic.get("pretax") and ic.get("op") is not None and ic["pretax"] > 0 else None}
         rows.append(row)
     tw_codes = {str(k(r, "公司代號") or "").strip() for r in tw_rev}
     for r in rows:
