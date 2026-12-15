@@ -1,0 +1,34 @@
+name: AI 產業本益比
+
+on:
+  workflow_dispatch:
+  push:
+    branches: [main]
+    paths:
+      - "scripts/ai_pe.py"
+      - ".github/workflows/ai-pe.yml"
+
+concurrency:
+  group: update-and-deploy
+  cancel-in-progress: false
+
+jobs:
+  run:
+    runs-on: ubuntu-latest
+    timeout-minutes: 20
+    permissions:
+      contents: write
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          ref: main
+      - uses: actions/setup-python@v5
+        with:
+          python-version: "3.12"
+      - run: python scripts/ai_pe.py
+      - name: 提交
+        run: |
+          git config user.name "github-actions[bot]"
+          git config user.email "41898282+github-actions[bot]@users.noreply.github.com"
+          git add data/ai_pe.json
+          git diff --cached --quiet || (git commit -m "AI 本益比資料 $(TZ=Asia/Taipei date +'%Y-%m-%d %H:%M')" && git pull --rebase origin main && git push origin HEAD:main)
